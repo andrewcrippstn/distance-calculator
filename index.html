@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Distance & Time Calculator</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; background: #fff; color: #000; min-height: 100vh; padding: 40px 20px; }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { margin-bottom: 8px; font-size: 24px; font-weight: 600; }
+    h2 { font-size: 20px; }
+    .subtitle { color: #666; margin-bottom: 30px; font-size: 14px; }
+    .input-section { margin-bottom: 25px; }
+    label { display: block; margin-bottom: 8px; color: #555; font-weight: 600; font-size: 14px; }
+    input, select, textarea { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; background: #fff; transition: border-color .2s; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: #000; }
+    textarea { resize: vertical; font-family: inherit; min-height: 120px; }
+    .mode-selector { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+    .mode-btn, .tool-btn { padding: 10px; border: 1px solid #ddd; background: #fff; border-radius: 4px; cursor: pointer; transition: all .2s; font-size: 14px; }
+    .mode-btn:hover, .tool-btn:hover { border-color: #000; }
+    .mode-btn.active { border-color: #000; background: #000; color: #fff; }
+    .calculate-btn { width: 100%; padding: 12px; background: #000; color: #fff; border: none; border-radius: 4px; font-size: 14px; font-weight: 500; cursor: pointer; }
+    .calculate-btn:hover { background: #333; }
+    .calculate-btn:disabled { opacity: .6; cursor: not-allowed; }
+    .results { margin-top: 30px; display: none; }
+    .results.show { display: block; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; vertical-align: top; }
+    th { background: #fafafa; color: #666; font-weight: 500; font-size: 13px; }
+    tbody tr:hover { background: #fafafa; }
+    .coords { color: #888; font-size: 12px; }
+    .error, .warning { padding: 12px; border-radius: 4px; margin-top: 15px; font-size: 13px; display: none; }
+    .error { background: #fee; color: #c33; }
+    .warning { background: #fff6e0; color: #7a5200; }
+    .error.show, .warning.show { display: block; }
+    .loading { text-align: center; padding: 20px; color: #666; display: none; }
+    .loading.show { display: block; }
+    .info-notice { background: #f5f5f5; border: 1px solid #ddd; color: #555; padding: 12px; border-radius: 4px; margin-bottom: 30px; font-size: 13px; line-height: 1.5; }
+    .info-notice strong { display: block; margin-bottom: 4px; color: #000; font-weight: 500; }
+    .info-notice a { color: #000; }
+    .summary { background: #fafafa; padding: 20px; border-radius: 4px; margin: 15px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 20px; }
+    .summary-item { text-align: center; }
+    .summary-label { font-size: 11px; color: #999; text-transform: uppercase; letter-spacing: .5px; }
+    .summary-value { font-size: 20px; font-weight: 600; margin-top: 4px; }
+    .hint { font-size: 12px; color: #888; margin-top: 5px; }
+    .badge { background: #000; color: #fff; padding: 2px 6px; border-radius: 2px; font-size: 10px; font-weight: 500; margin-left: 4px; }
+    .badge.far { background: #666; }
+    .service-line { font-size: 13px; color: #555; margin-top: 8px; line-height: 1.5; }
+    .map-bar { display: flex; align-items: center; gap: 10px; margin-top: 20px; }
+    .map-bar label { margin: 0; white-space: nowrap; }
+    #map { width: 100%; height: 450px; border: 1px solid #ddd; border-radius: 4px; margin-top: 10px; isolation: isolate; }
+    .table-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+    #copyStatus { font-size: 13px; color: #555; }
+</style>
+</head>
+<body>
+<div class="container">
+    <h1>Distance Calculator</h1>
+    <p class="subtitle">Calculate distances from one point to multiple destinations</p>
+
+    <div class="info-notice">
+        <strong>Routing service</strong>
+        Road routes and travel times come from <b>OSRM</b> (Open Source Routing Machine) on the public
+        <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS server, routing.openstreetmap.de</a>,
+        using OpenStreetMap data. No live traffic.<br>
+        If a route can't be fetched, that row shows the straight-line (haversine) distance, with time estimated at
+        Driving 80, Walking 5 or Bicycling 20 km/h.<br>
+        Needs internet. Your coordinates are sent to the routing server. Limit: 1 request per second, light use only.
+    </div>
+
+    <div class="input-section">
+        <label>Travel Mode</label>
+        <div class="mode-selector">
+            <button class="mode-btn active" data-mode="driving">Driving</button>
+            <button class="mode-btn" data-mode="walking">Walking</button>
+            <button class="mode-btn" data-mode="bicycling">Bicycling</button>
+        </div>
+    </div>
+
+    <div class="input-section">
+        <label for="origin">Starting Point (Origin)</label>
+        <input type="text" id="origin" placeholder="-42.8821, 147.3272, Hobart">
+        <div class="hint">Format: latitude, longitude, name (name is optional)</div>
+    </div>
+
+    <div class="input-section">
+        <label for="destinations">Destination Points (one per line)</label>
+        <textarea id="destinations" placeholder="-41.4545, 147.1447, Launceston
+-42.0585, 146.8096
+-43.0585, 147.5096, Site C"></textarea>
+        <div class="hint">Format: latitude, longitude, name (name is optional). Cells pasted straight from a spreadsheet also work.</div>
+    </div>
+
+    <button class="calculate-btn" id="calculateBtn">Calculate Distances & Times</button>
+
+    <div class="loading" id="loading" role="status"></div>
+    <div class="error" id="error" role="alert"></div>
+
+    <div class="results" id="results">
+        <h2>Results from <span id="originTitle">Origin</span></h2>
+        <div class="service-line" id="serviceLine"></div>
+
+        <div class="map-bar">
+            <label for="basemap">Map</label>
+            <select id="basemap"></select>
+        </div>
+        <div class="warning" id="mapWarning"></div>
+        <div id="map"></div>
+
+        <div class="summary" id="summary"></div>
+
+        <div class="table-tools">
+            <button class="tool-btn" id="copyBtn">Copy table</button>
+            <button class="tool-btn" id="csvBtn">Export to spreadsheet (CSV)</button>
+            <span id="copyStatus" role="status"></span>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Destination</th><th>Distance</th><th>Est. Duration</th><th>Method</th></tr></thead>
+                <tbody id="resultsBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+const MODES = {
+    driving:   { label: 'Driving',   speed: 80, server: 'routed-car' },
+    walking:   { label: 'Walking',   speed: 5,  server: 'routed-foot' },
+    bicycling: { label: 'Bicycling', speed: 20, server: 'routed-bike' }
+};
+const SERVICE_NAME = 'OSRM (routing.openstreetmap.de, FOSSGIS)';
+const ROUTE_BASE = 'https://routing.openstreetmap.de';
+const REQUEST_GAP_MS = 1100;
+
+/* ---------- Basemaps (from the map-basemaps-and-controls skill) ---------- */
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+const USGS = 'https://basemap.nationalmap.gov/arcgis/rest/services/';
+const GIBS = 'https://map1.vis.earthdata.nasa.gov/wmts-webmerc/';
+const OSM_ATTR = '&copy; OpenStreetMap contributors';
+const BASEMAPS = [
+    { key: 'osm', group: 'Standard', name: 'OpenStreetMap', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attr: OSM_ATTR, zoom: 19 },
+    { key: 'hot', group: 'Standard', name: 'OSM Humanitarian', url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', attr: OSM_ATTR + ', HOT, OSM France', zoom: 19 },
+    { key: 'esriStreet', group: 'Standard', name: 'Esri World Street Map', url: ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri', zoom: 19 },
+    { key: 'esriImagery', group: 'Satellite', name: 'Esri World Imagery', url: ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri', zoom: 19 },
+    { key: 'usgsImagery', group: 'Satellite', name: 'USGS Imagery (US only)', url: USGS + 'USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', attr: 'USGS The National Map', zoom: 19 },
+    { key: 'blueMarble', group: 'Satellite', name: 'NASA Blue Marble (overview)', url: GIBS + 'BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg', attr: 'NASA GIBS', zoom: 8 },
+    { key: 'nightLights', group: 'Satellite', name: 'NASA Night Lights (overview)', url: GIBS + 'VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg', attr: 'NASA GIBS', zoom: 8, dark: true },
+    { key: 'openTopo', group: 'Terrain', name: 'OpenTopoMap', url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', attr: 'Map data ' + OSM_ATTR + ', SRTM | Style &copy; OpenTopoMap (CC-BY-SA)', zoom: 17 },
+    { key: 'esriTopo', group: 'Terrain', name: 'Esri World Topo', url: ESRI + 'World_Topo_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri', zoom: 19 },
+    { key: 'usgsTopo', group: 'Terrain', name: 'USGS Topo (US only)', url: USGS + 'USGSTopo/MapServer/tile/{z}/{y}/{x}', attr: 'USGS The National Map', zoom: 19 },
+    { key: 'cyclosm', group: 'Terrain', name: 'CyclOSM', url: 'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', attr: 'CyclOSM | ' + OSM_ATTR, zoom: 20 },
+    { key: 'esriLight', group: 'Minimal', name: 'Esri Light Gray', url: ESRI + 'Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri', zoom: 16 },
+    { key: 'esriDark', group: 'Minimal', name: 'Esri Dark Gray', url: ESRI + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri', zoom: 16, dark: true },
+    { key: 'positron', group: 'Minimal', name: 'Carto Positron', url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', attr: OSM_ATTR + ' &copy; CARTO', zoom: 20 },
+    { key: 'darkMatter', group: 'Minimal', name: 'Carto Dark Matter', url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attr: OSM_ATTR + ' &copy; CARTO', zoom: 20, dark: true },
+    { key: 'natGeo', group: 'Artistic', name: 'Esri National Geographic', url: ESRI + 'NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri', zoom: 16 },
+    { key: 'none', group: 'Other', name: 'No base layer', url: null }
+];
+// OpenStreetMap's tile servers require a Referer, which a locally opened file does not send.
+const IS_LOCAL_FILE = location.protocol === 'file:';
+const DEFAULT_BASEMAP = IS_LOCAL_FILE ? 'esriStreet' : 'osm';
+const STORE_KEY = 'distanceCalc.basemap';
+
+let selectedMode = 'driving';
+let map = null, baseLayer = null, overlay = null;
+let current = null;           // last calculation, used by map and exports
+let lastRequestAt = 0;
+
+const $ = id => document.getElementById(id);
+
+document.querySelectorAll('.mode-btn').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+    selectedMode = btn.dataset.mode;
+}));
+$('calculateBtn').addEventListener('click', calculate);
+$('copyBtn').addEventListener('click', copyTable);
+$('csvBtn').addEventListener('click', exportCsv);
+initBasemapPicker();
+
+/* ---------- Input ---------- */
+function parsePoint(line, where) {
+    // Tab-separated (spreadsheet paste) or comma-separated. Anything after the 2nd field is the name.
+    let parts;
+    const tabbed = line.split('\t').map(p => p.trim());
+    if (tabbed.length >= 2 && tabbed[0] && !tabbed[0].includes(',')) {
+        parts = tabbed;
+    } else {
+        parts = line.split(/[,\t]/).map(p => p.trim());
+    }
+    const bad = msg => new Error(`${where}: ${msg} ("${line}"). Use: latitude, longitude, name`);
+    if (parts.length < 2 || !parts[0] || !parts[1]) throw bad('invalid format');
+    const lat = Number(parts[0]), lon = Number(parts[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw bad('invalid coordinates');
+    if (lat < -90 || lat > 90) throw bad('latitude must be between -90 and 90');
+    if (lon < -180 || lon > 180) throw bad('longitude must be between -180 and 180');
+    let name = parts.slice(2).filter(Boolean).join(', ');
+    if (name.length > 1 && name.startsWith('"') && name.endsWith('"')) name = name.slice(1, -1).replace(/""/g, '"');
+    return { lat, lon, name };
+}
+
+/* ---------- Calculation ---------- */
+async function calculate() {
+    $('error').classList.remove('show');
+    $('results').classList.remove('show');
+    let origin, destinations;
+    try {
+        const originText = $('origin').value.trim();
+        if (!originText) throw new Error('Please enter a starting point');
+        origin = parsePoint(originText, 'Origin');
+        destinations = $('destinations').value.split('\n')
+            .map((text, i) => ({ text: text.trim(), line: i + 1 }))
+            .filter(l => l.text)
+            .map(l => parsePoint(l.text, `Destination line ${l.line}`));
+        if (!destinations.length) throw new Error('Please enter at least one destination');
+    } catch (e) {
+        return showError(e.message);
+    }
+
+    const mode = selectedMode;
+    setBusy(true);
+    try {
+        const results = [];
+        let failuresInRow = 0;
+        for (let i = 0; i < destinations.length; i++) {
+            const dest = destinations[i];
+            $('loading').textContent = `⏳ Routing ${i + 1} of ${destinations.length}…`;
+            let route = null;
+            if (failuresInRow < 3) {   // stop hammering a server that isn't answering
+                try {
+                    route = await getRoute(origin, dest, mode);
+                    failuresInRow = 0;
+                } catch (e) {
+                    if (!e.noRoute) failuresInRow++;
+                }
+            }
+            if (!route) {
+                const km = haversine(origin, dest);
+                route = { km, sec: km / MODES[mode].speed * 3600, geometry: null, road: false, snapM: 0 };
+            }
+            results.push({ ...dest, ...route, number: i + 1 });
+        }
+        results.sort((a, b) => a.km - b.km);
+        current = { origin, mode, results };
+        showResults();
+    } catch (e) {
+        showError(e.message);
+    } finally {
+        setBusy(false);
+    }
+}
+
+async function getRoute(a, b, mode) {
+    const wait = lastRequestAt + REQUEST_GAP_MS - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    lastRequestAt = Date.now();
+
+    // The server is chosen by the routed-car / routed-foot / routed-bike prefix.
+    const url = `${ROUTE_BASE}/${MODES[mode].server}/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+        const response = await fetch(url, { signal: controller.signal });
+        const data = await response.json();
+        if (data.code !== 'Ok') {
+            const err = new Error('Route not available');
+            err.noRoute = data.code === 'NoRoute' || data.code === 'NoSegment';
+            throw err;
+        }
+        const r = data.routes[0];
+        // How far the route's ends are from the points entered (e.g. a site off the road network).
+        const snapM = Math.max(0, ...(data.waypoints || []).map(w => w.distance || 0));
+        return { km: r.distance / 1000, sec: r.duration, geometry: r.geometry.coordinates, road: true, snapM };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function haversine(a, b) {
+    const R = 6371, rad = d => d * Math.PI / 180;
+    const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+              Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+/* ---------- Display ---------- */
+const formatDistance = km => km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(2)} km`;
+function formatDuration(sec) {
+    const total = Math.round(sec / 60), h = Math.floor(total / 60), m = total % 60;
+    return h ? `${h}h ${m}m` : `${m}m`;
+}
+const coordText = p => `${p.lat}, ${p.lon}`;
+const label = p => p.name || coordText(p);
+function methodText(r) {
+    if (!r.road) return 'Straight line (estimate)';
+    return r.snapM > 100 ? `Road route (an end is ${formatDistance(r.snapM / 1000)} off the point)` : 'Road route';
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function showResults() {
+    const { origin, mode, results } = current;
+    const road = results.filter(r => r.road).length;
+    const straight = results.length - road;
+
+    $('originTitle').textContent = origin.name || 'Origin';
+    $('serviceLine').textContent = `${MODES[mode].label}. ${road} of ${results.length} routed by ${SERVICE_NAME}` +
+        (straight ? `; ${straight} straight-line estimate at ${MODES[mode].speed} km/h.` : '.');
+    $('copyStatus').textContent = '';
+
+    const total = results.reduce((s, r) => s + r.km, 0);
+    const totalSec = results.reduce((s, r) => s + r.sec, 0);
+    $('summary').innerHTML = [
+        ['Destinations', results.length],
+        ['Total Distance', formatDistance(total)],
+        ['Avg Distance', formatDistance(total / results.length)],
+        ['Avg Duration', formatDuration(totalSec / results.length)]
+    ].map(([k, v]) => `<div class="summary-item"><div class="summary-label">${k}</div><div class="summary-value">${v}</div></div>`).join('');
+
+    $('resultsBody').innerHTML = results.map((r, i) => {
+        const badge = results.length < 2 ? '' :
+            i === 0 ? '<span class="badge">CLOSEST</span>' :
+            i === results.length - 1 ? '<span class="badge far">FARTHEST</span>' : '';
+        const sub = r.name ? `<div class="coords">${coordText(r)}</div>` : '';
+        return `<tr><td>${esc(label(r))}${badge}${sub}</td><td>${formatDistance(r.km)}</td><td>${formatDuration(r.sec)}</td><td>${methodText(r)}</td></tr>`;
+    }).join('');
+
+    $('results').classList.add('show');
+    drawMap();
+}
+
+/* ---------- Map ---------- */
+function initBasemapPicker() {
+    const select = $('basemap');
+    [...new Set(BASEMAPS.map(b => b.group))].forEach(group => {
+        const og = document.createElement('optgroup');
+        og.label = group;
+        BASEMAPS.filter(b => b.group === group).forEach(b => og.appendChild(new Option(b.name, b.key)));
+        select.appendChild(og);
+    });
+    let saved = null;
+    try { saved = localStorage.getItem(STORE_KEY); } catch (e) {}
+    select.value = BASEMAPS.some(b => b.key === saved) ? saved : DEFAULT_BASEMAP;
+    select.addEventListener('change', () => {
+        try { localStorage.setItem(STORE_KEY, select.value); } catch (e) {}
+        setBasemap(select.value);
+    });
+}
+
+function mapWarning(text) {
+    $('mapWarning').textContent = text;
+    $('mapWarning').classList.toggle('show', !!text);
+}
+
+function setBasemap(key) {
+    if (!map) return;
+    const def = BASEMAPS.find(b => b.key === key);
+    if (baseLayer) { map.removeLayer(baseLayer); baseLayer = null; }
+    mapWarning('');
+    $('map').style.background = def.dark ? '#222' : (def.url ? '#ddd' : '#fff');
+    if (!def.url) return;
+
+    if (IS_LOCAL_FILE && key === 'osm') {
+        mapWarning('OpenStreetMap may block tiles when this page is opened as a local file. If so, pick another map.');
+    }
+    let loaded = 0, failed = 0;
+    const layer = L.tileLayer(def.url, {
+        attribution: def.attr, maxZoom: 19, maxNativeZoom: def.zoom,
+        referrerPolicy: 'strict-origin-when-cross-origin'
+    });
+    layer.on('tileload', () => loaded++);
+    layer.on('tileerror', () => {
+        if (++failed === 4 && !loaded && layer === baseLayer) {
+            mapWarning(`${def.name}: no tiles came back. Check your connection or zoom level, or pick another map.`);
+        }
+    });
+    baseLayer = layer.addTo(map);
+}
+
+function drawMap() {
+    const { origin, results } = current;
+    if (!map) {
+        map = L.map('map', { maxZoom: 19 });
+        map.attributionControl.addAttribution('Routing: OSRM / FOSSGIS');
+        L.control.scale({ imperial: false }).addTo(map);
+        overlay = L.layerGroup().addTo(map);
+        map.setView([origin.lat, origin.lon], 8);
+        setBasemap($('basemap').value);
+    }
+    map.invalidateSize();
+    overlay.clearLayers();
+
+    const o = [origin.lat, origin.lon];
+    const bounds = L.latLngBounds([o]);
+
+    results.forEach(r => {
+        const end = [r.lat, r.lon];
+        const path = r.geometry ? r.geometry.map(c => [c[1], c[0]]) : [o, end];
+        // White casing keeps routes visible on satellite and dark maps.
+        L.polyline(path, { color: '#fff', weight: 5, opacity: .8, interactive: false }).addTo(overlay);
+        L.polyline(path, { color: '#000', weight: 2, dashArray: r.road ? null : '5, 5', interactive: false }).addTo(overlay);
+        bounds.extend(path).extend(end);
+    });
+    results.forEach(r => {
+        const title = esc(r.name || `Destination ${r.number}`);
+        const marker = L.circleMarker([r.lat, r.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#d32f2f', fillOpacity: 1 })
+            .bindPopup(`<b>${title}</b><br>${coordText(r)}<br>${formatDistance(r.km)}, ${formatDuration(r.sec)}<br>${methodText(r)}`)
+            .addTo(overlay);
+        if (r.name) marker.bindTooltip(esc(r.name), { permanent: results.length <= 15, direction: 'right', offset: [6, 0] });
+    });
+    L.marker(o, { icon: L.divIcon({
+        className: '', iconSize: [64, 26], iconAnchor: [32, 13],
+        html: '<div style="background:#000;color:#fff;height:26px;line-height:26px;text-align:center;border-radius:4px;font-size:12px;font-weight:500">ORIGIN</div>'
+    }) }).bindPopup(`<b>${esc(origin.name || 'Origin')}</b><br>${coordText(origin)}`).addTo(overlay);
+
+    map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
+}
+
+/* ---------- Copy / export ---------- */
+function tableRows() {
+    const { origin, mode, results } = current;
+    const header = ['Origin Name', 'Origin Latitude', 'Origin Longitude', 'Destination Name', 'Latitude', 'Longitude',
+                    'Distance (km)', 'Duration (min)', 'Duration', 'Travel Mode', 'Method', 'Service'];
+    return [header, ...results.map(r => [
+        origin.name, origin.lat, origin.lon, r.name, r.lat, r.lon,
+        Number(r.km.toFixed(3)), Math.round(r.sec / 60), formatDuration(r.sec),
+        MODES[mode].label, methodText(r), r.road ? SERVICE_NAME : 'Haversine (calculated in page)'
+    ])];
+}
+// Stops a spreadsheet treating a typed name as a formula. Numbers are left alone.
+const safeCell = v => typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
+
+function exportCsv() {
+    if (!current) return;
+    const csv = tableRows().map(row => row.map(v => {
+        const s = String(safeCell(v));
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    const d = new Date(), pad = n => String(n).padStart(2, '0');
+    a.href = url;
+    a.download = `distances_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function copyTable() {
+    if (!current) return;
+    const rows = tableRows().map(r => r.map(safeCell));
+    const tsv = rows.map(r => r.map(v => String(v).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n');
+    const html = '<table>' + rows.map((r, i) => '<tr>' + r.map(v => i ? `<td>${esc(v)}</td>` : `<th>${esc(v)}</th>`).join('') + '</tr>').join('') + '</table>';
+    // The copy event works for local files too, and provides both plain and rich formats.
+    const onCopy = e => {
+        e.clipboardData.setData('text/plain', tsv);
+        e.clipboardData.setData('text/html', html);
+        e.preventDefault();
+    };
+    const helper = document.createElement('textarea');
+    helper.value = tsv;
+    document.body.appendChild(helper);
+    helper.select();
+    document.addEventListener('copy', onCopy);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.removeEventListener('copy', onCopy);
+    helper.remove();
+    $('copyStatus').textContent = ok ? 'Copied. Paste into Excel or an email.' : 'Copy blocked by the browser. Use the CSV export.';
+}
+
+/* ---------- UI helpers ---------- */
+function setBusy(busy) {
+    $('calculateBtn').disabled = busy;
+    $('loading').classList.toggle('show', busy);
+}
+function showError(message) {
+    $('error').textContent = message;
+    $('error').classList.add('show');
+}
+</script>
+</body>
+</html>
